@@ -7,19 +7,19 @@ class ProductRetriever:
 
     def __init__(self):
 
-        # Load the same embedding model used for storing products
+        # Load the embedding model
         self.embeddings = HuggingFaceEmbeddings(
             model_name="sentence-transformers/all-MiniLM-L6-v2"
         )
 
-        # Connect LangChain to our existing ChromaDB collection
+        # Connect to the existing ChromaDB
         self.vector_store = Chroma(
             collection_name="products",
             embedding_function=self.embeddings,
             persist_directory="./chroma_db"
         )
 
-        # Create a retriever
+        # Retrieve top 3 relevant products
         self.retriever = self.vector_store.as_retriever(
             search_kwargs={"k": 3}
         )
@@ -35,7 +35,7 @@ if __name__ == "__main__":
 
     product_retriever = ProductRetriever()
 
-    question = question = "Suggest a traditional jhumka under 500"
+    question = "Suggest a traditional jhumka under 500"
 
     results = product_retriever.search(question)
 
@@ -46,4 +46,3 @@ if __name__ == "__main__":
         print(document.page_content)
         print("Metadata:", document.metadata)
         print("-" * 50)
-

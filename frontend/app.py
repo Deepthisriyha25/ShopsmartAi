@@ -1,8 +1,18 @@
 
 import streamlit as st
-import requests
+import sys
+from pathlib import Path
 
-API_URL = "http://127.0.0.1:8000/chat"
+# Add project root to Python path
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(PROJECT_ROOT))
+
+from backend.services.rag_service import ShopSmartRAG
+from backend.services.vector_store import ProductVectorStore
+
+
+
+# ---------------- PAGE CONFIG ----------------
 
 st.set_page_config(
     page_title="ShopSmart AI",
@@ -10,27 +20,49 @@ st.set_page_config(
     layout="wide"
 )
 
+
+# ---------------- INITIALIZE AI ----------------
+
+@st.cache_resource(show_spinner="Initializing ShopSmart AI...")
+def load_assistant():
+
+    # Fetch products from TiDB and update ChromaDB
+    vector_store = ProductVectorStore()
+    vector_store.store_products()
+
+    # Initialize RAG assistant
+    assistant = ShopSmartRAG()
+
+    return assistant
+
+
+try:
+    assistant = load_assistant()
+except Exception:
+    st.error(
+        "Unable to initialize ShopSmart AI. "
+        "Please check database connection and application settings."
+    )
+    st.stop()
+
+
 # ---------------- CSS ----------------
 
 st.markdown("""
 <style>
 
-/* Remove Streamlit top white header */
 [data-testid="stHeader"] {
     background: transparent;
 }
 
-/* Main background */
 [data-testid="stAppViewContainer"] {
     background: linear-gradient(135deg, #f5eaff, #e8f0ff, #fff0f6);
 }
 
-/* Main content */
 .block-container {
     padding-top: 2rem;
 }
 
-/* Sidebar */
 [data-testid="stSidebar"] {
     background: linear-gradient(180deg, #5427a8, #30206f);
 }
@@ -39,17 +71,14 @@ st.markdown("""
     color: white !important;
 }
 
-/* Sidebar divider */
 [data-testid="stSidebar"] hr {
     border-color: rgba(255,255,255,0.3);
 }
 
-/* Main headings */
 h1, h2, h3 {
     color: #452080;
 }
 
-/* Hero section */
 .hero {
     background: linear-gradient(110deg, #5427a8, #8b55d9, #d45caa);
     padding: 35px;
@@ -69,7 +98,6 @@ h1, h2, h3 {
     font-size: 17px;
 }
 
-/* Feature cards */
 .feature-card {
     background: white;
     padding: 20px;
@@ -78,14 +106,12 @@ h1, h2, h3 {
     margin-bottom: 12px;
 }
 
-/* Chat messages */
 [data-testid="stChatMessage"] {
     background: rgba(255,255,255,0.8);
     border-radius: 15px;
     padding: 12px;
 }
 
-/* Buttons */
 .stButton button {
     background: linear-gradient(90deg, #6335b5, #a14bd0);
     color: white;
@@ -101,6 +127,30 @@ h1, h2, h3 {
 
 </style>
 """, unsafe_allow_html=True)
+
+
+# ---------------- SESSION STATE ----------------
+
+if "messages" not in st.session_state:
+    st.session_state.messages = []
+
+if "last_category" not in st.session_state:
+    st.session_state.last_category = None
+
+
+# ---------------- AI RESPONSE FUNCTION ----------------
+
+def get_ai_response(question):
+
+    try:
+        answer = assistant.get_answer(question)
+        return answer
+
+    except Exception:
+        return (
+            "Sorry, something went wrong while generating "
+            "your recommendation. Please try again."
+        )
 
 
 # ---------------- SIDEBAR ----------------
@@ -130,7 +180,8 @@ with st.sidebar:
     selected_category = st.radio(
         "Choose a category",
         list(categories.keys()),
-        index=None
+        index=None,
+        key="shopping_category"
     )
 
     st.divider()
@@ -147,7 +198,10 @@ with st.sidebar:
     st.divider()
 
     if st.button("🗑️ Clear Chat", use_container_width=True):
+
         st.session_state.messages = []
+        st.session_state.last_category = selected_category
+
         st.rerun()
 
 
@@ -193,34 +247,21 @@ with col3:
     """, unsafe_allow_html=True)
 
 
-# ---------------- CHAT HISTORY ----------------
+# ---------------- CATEGORY SELECTION ----------------
 
-if "messages" not in st.session_state:
-    st.session_state.messages = []
-
-
-# When a sidebar category is selected
 if selected_category:
-    if st.session_state.get("last_category") != selected_category:
+
+    if st.session_state.last_category != selected_category:
+
+        question = categories[selected_category]
+
         st.session_state.messages.append({
             "role": "user",
-            "content": categories[selected_category]
+            "content": question
         })
 
-        try:
-            response = requests.post(
-                API_URL,
-                json={"question": categories[selected_category]},
-                timeout=90
-            )
-
-            if response.status_code == 200:
-                answer = response.json()["answer"]
-            else:
-                answer = "Sorry, something went wrong with the AI service."
-
-        except requests.exceptions.RequestException:
-            answer = "Cannot connect to the backend. Please start FastAPI."
+        with st.spinner("Finding products..."):
+            answer = get_ai_response(question)
 
         st.session_state.messages.append({
             "role": "assistant",
@@ -228,18 +269,22 @@ if selected_category:
         })
 
         st.session_state.last_category = selected_category
+
         st.rerun()
 
 
-# Display chat history
+# ---------------- CHAT HISTORY ----------------
+
 st.markdown("## 💬 Chat with ShopSmart AI")
 
 for message in st.session_state.messages:
+
     with st.chat_message(message["role"]):
         st.write(message["content"])
 
 
-# User input
+# ---------------- USER INPUT ----------------
+
 user_question = st.chat_input(
     "Ask me anything about products..."
 )
@@ -258,20 +303,7 @@ if user_question:
 
         with st.spinner("ShopSmart AI is finding the best products..."):
 
-            try:
-                response = requests.post(
-                    API_URL,
-                    json={"question": user_question},
-                    timeout=90
-                )
-
-                if response.status_code == 200:
-                    answer = response.json()["answer"]
-                else:
-                    answer = "Sorry, something went wrong."
-
-            except requests.exceptions.RequestException:
-                answer = "Cannot connect to backend. Please start FastAPI."
+            answer = get_ai_response(user_question)
 
             st.write(answer)
 

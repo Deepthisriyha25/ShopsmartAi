@@ -1,13 +1,15 @@
 
 import chromadb
+from sqlalchemy import text
+
 from backend.database import engine
 from backend.services.embedding_service import EmbeddingService
-from sqlalchemy import text
 
 
 class ProductVectorStore:
 
     def __init__(self):
+
         self.client = chromadb.PersistentClient(
             path="./chroma_db"
         )
@@ -46,23 +48,26 @@ class ProductVectorStore:
 
             metadatas.append({
                 "product_name": product["product_name"],
-                "brand": product["brand"],
-                "price": float(product["price"]),
-                "category": product["category"]
+                "brand": product["brand"] or "",
+                "price": float(product["price"] or 0),
+                "category": product["category"] or ""
             })
+
+        if not documents:
+            print("No products found in the database.")
+            return
 
         embeddings = [
             self.embedding_service.create_embedding(doc)
             for doc in documents
         ]
 
-        if ids:
-            self.collection.upsert(
-                ids=ids,
-                documents=documents,
-                embeddings=embeddings,
-                metadatas=metadatas
-            )
+        self.collection.upsert(
+            ids=ids,
+            documents=documents,
+            embeddings=embeddings,
+            metadatas=metadatas
+        )
 
         print(f"Successfully stored {len(ids)} products in ChromaDB!")
 
