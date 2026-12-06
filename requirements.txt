@@ -1,0 +1,15 @@
+
+fastapi
+uvicorn
+streamlit
+requests
+python-dotenv
+sqlalchemy
+pymysql
+chromadb
+sentence-transformers
+langchain
+langchain-core
+langchain-chroma
+langchain-huggingface
+langchain-google-genai
